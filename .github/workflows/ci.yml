@@ -15,7 +15,7 @@ jobs:
       - name: Build tools image (pinned by constraints.txt)
         run: docker compose build tools
       - name: Lint
-        run: docker compose run --rm tools ruff check src tests orchestration
+        run: docker compose run --rm tools ruff check src tests orchestration warehouse/spark
       - name: Type check (mypy)
         run: docker compose run --rm tools mypy
       - name: Security regression gate (SQL attacks, DB role, masking, auth)
@@ -41,6 +41,13 @@ jobs:
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run build
+
+  spark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PySpark + Delta metrics_daily (hand-worked values, Delta tables, dbt comparison)
+        run: docker compose run --rm spark pytest -q -p no:cacheprovider tests
 
   images:
     runs-on: ubuntu-latest

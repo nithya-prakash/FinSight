@@ -137,6 +137,10 @@ services:
       DBT_PG_USER: ${POSTGRES_USER:-finsight}
       DBT_PG_PASSWORD: ${POSTGRES_PASSWORD:-finsight_dev_password}
       DBT_PG_DBNAME: ${POSTGRES_DB:-finsight}
+  spark:   # PySpark + Delta version of the dbt model metrics_daily (warehouse/spark); never started by `up`
+    build: ./warehouse/spark
+    profiles: ["spark"]
+    volumes: ["./warehouse/spark:/work"]
 volumes:
   pgdata:
   redpanda:

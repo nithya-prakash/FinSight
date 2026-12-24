@@ -1,0 +1,3 @@
+data/
+.databricks/
+**/__pycache__/

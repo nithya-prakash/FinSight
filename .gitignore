@@ -42,3 +42,7 @@ dagster_home/
 .vscode/
 # dbt anonymous usage id (machine-specific)
 warehouse/dbt/.user.yml
+
+# warehouse/spark: exported data, local Delta tables and Databricks bundle state
+warehouse/spark/data/
+warehouse/spark/.databricks/

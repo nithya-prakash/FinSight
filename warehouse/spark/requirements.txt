@@ -1,0 +1,4 @@
+# Local and CI runs only; Databricks serverless already has Spark and Delta.
+pyspark==4.3.0
+delta-spark==4.5.0
+pytest==8.4.2

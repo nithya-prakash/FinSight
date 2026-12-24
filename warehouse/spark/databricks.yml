@@ -1,0 +1,57 @@
+# Databricks Asset Bundle: the PySpark job in jobs/metrics_daily.py as a two-task Databricks job on serverless compute.
+#   databricks bundle deploy                       # creates the schema, the landing volume and the job
+#   databricks fs cp -r data/landing dbfs:/Volumes/workspace/finsight/landing --overwrite
+#   databricks bundle run metrics_daily            # build, then check against dbt; the run fails on any difference
+bundle:
+  name: finsight-spark
+
+variables:
+  catalog:
+    description: Unity Catalog catalog; "workspace" is the default catalog of a Free Edition workspace
+    default: workspace
+  schema:
+    default: finsight
+
+resources:
+  schemas:
+    finsight:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: FinSight metrics_daily rebuilt in PySpark and Delta (synthetic data)
+
+  volumes:
+    landing:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.finsight.name}
+      name: landing
+      volume_type: MANAGED
+      comment: Parquet exports of FinSight's source tables and of dbt's metrics_daily
+
+  jobs:
+    metrics_daily:
+      name: finsight-metrics-daily
+      schedule:  # daily at 06:00 UTC, paused so it does not use the free compute quota
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: UTC
+        pause_status: PAUSED
+      tasks:
+        - task_key: build
+          environment_key: default
+          spark_python_task:
+            python_file: ./jobs/metrics_daily.py
+            parameters: [build, --landing, "/Volumes/${var.catalog}/${var.schema}/landing", --schema, "${var.catalog}.${var.schema}"]
+        - task_key: check
+          depends_on:
+            - task_key: build
+          environment_key: default
+          spark_python_task:
+            python_file: ./jobs/metrics_daily.py
+            parameters: [check, --landing, "/Volumes/${var.catalog}/${var.schema}/landing", --schema, "${var.catalog}.${var.schema}"]
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "2"
+
+targets:
+  free:
+    default: true

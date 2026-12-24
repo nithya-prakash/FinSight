@@ -21,6 +21,7 @@ Every number below was produced by a command in this repository on synthetic dat
 | Fraud model (XGBoost, 26 shared online/offline features) | PR-AUC on a chronological holdout **0.95**; rules baseline **0.53**; logistic regression 0.87 (validation: 0.89 / 0.27 / 0.75) | `finsight ml train` on the `ml` profile (about 60k synthetic transactions); simple, clean fraud patterns, so scores are optimistic |
 | Leakage controls | labels and scenario names excluded from features; features unchanged when labels are flipped or future events removed; online and offline features equal | tests |
 | Warehouse | 105 dbt nodes (models and data tests) pass; marts match an independent Python calculation of volume, fraud rate, confusion matrix and category exposure | tests |
+| Spark rebuild of `metrics_daily` (PySpark, Delta, Databricks) | identical to dbt on all 18 days (3,000 transactions, every count, amount and rate), locally and as a two-task Databricks job on serverless compute (78 s); 5 tests on hand-worked values | `make spark-run`; [warehouse/spark](warehouse/spark/README.md) |
 | Text-to-SQL safety | 34 attack queries (DDL/DML, stacked statements, system catalogs, dangerous functions, restricted tables) all rejected; read-only database role blocks writes and raw tables | CI gate; live |
 | Text-to-SQL correctness | 15 of 15 golden questions: reference SQL matches independent Python answers (validates the set and the pipeline, **not** an LLM score) | `make eval` |
 | LLM answer quality (SQL generation, investigator analysis) | **not measured** | needs an Anthropic key |
@@ -62,6 +63,7 @@ Optional profiles: `--profile warehouse` (Dagster UI :3000), `--profile ml` (MLf
 - **Streaming:** one database transaction per event writes the transaction, score, alert and ledger row; offsets are committed after the commit (at-least-once), so redelivery is absorbed. Malformed events go to a dead-letter table.
 - **Signals vs model:** interpretable rules (velocity, repeated small payments, unusual amount or category, pass-through transfers, geographic inconsistency) always run. The XGBoost model is promoted only through MLflow after a passing evaluation and a named human approver; otherwise scoring is rules-only and says so. Neither is proof of fraud.
 - **Metrics:** fraud rate = labelled fraud / labelled transactions; flagged rate = alerted / all transactions (not the fraud rate); false-positive rate = FP / labelled legitimate. Definitions with denominators: `docs/data-model.md`.
+- **Spark and Databricks:** one dbt model, `metrics_daily`, is rebuilt in PySpark with Delta tables (bronze, silver, gold) and deployed as a Databricks Asset Bundle job; its check task fails the run if any number differs from dbt. `warehouse/spark/README.md`.
 - **Text-to-SQL:** schema retrieval and a version-controlled glossary, then the model's SQL must pass a default-deny sqlglot policy (one SELECT, table/column/function allow-lists, injected LIMIT) and runs on a read-only role with a 5 s timeout. Identifiers are pseudonymised and small groups suppressed. `docs/sql-security.md`.
 - **Investigator:** deterministic evidence bundle with ids and provenance, a model analysis whose claims must cite evidence (uncited or number-inventing claims are dropped), a report that separates facts, model outputs, hypotheses and the human decision, then a LangGraph interrupt until a named analyst decides. No tool can touch accounts. `docs/agent-workflow.md`.
 - **Access:** server-side API keys with roles; identifiers in every response are pseudonymised (`reveal_ids=true` is analyst-only and audited); the dashboard proxy keeps the key out of browser code.
@@ -86,6 +88,7 @@ Synthetic data from a fixed seed; model training uses a chronological 60/20/20 s
 |---|---|
 | Streaming ingestion, rules scoring, idempotent consumer, dead letters, broker lag, health check | implemented and verified live |
 | dbt warehouse (staging, intermediate, marts, 105 nodes) and Dagster job with daily schedule | implemented; Dagster verified in tests and a live run |
+| PySpark + Delta rebuild of `metrics_daily`, Databricks job (Asset Bundle, daily schedule paused) | implemented; verified locally and on Databricks Free Edition; **one model only** |
 | XGBoost scoring with MLflow registry, gated promotion, rollback, Evidently drift monitoring | implemented and verified; retraining runs on demand or on drift, **not on a schedule** |
 | Text-to-SQL agent (policy, read-only role, masking, charts) | implemented and verified; **LLM generation never run live** |
 | Investigator (LangGraph, grounding checks, atomic decisions, audit trail) | implemented and verified with a scripted model; **real Claude analysis never run** |
@@ -100,12 +103,14 @@ Synthetic data from a fixed seed; model training uses a chronological 60/20/20 s
 - Dagster and MLflow keep state in SQLite volumes; LangGraph creates its own checkpoint tables outside the migrations.
 - Python lint and type checks are enforced, but the code is not auto-formatted with `ruff format`.
 - No load testing and no browser end-to-end tests.
+- Only `metrics_daily` is rebuilt in Spark, from a full manual export rather than the live database.
 
 ## Repository layout and checks
 
 ```
 src/finsight/        generator/ pipeline/ scoring/ ml/ agents/text_to_sql/ agents/investigator/ api/ privacy.py observability.py cli.py
 packages/database/   SQL migrations 0001-0006       warehouse/dbt/   dbt project       orchestration/dagster/   Dagster definitions
+warehouse/spark/     PySpark + Delta metrics_daily, Databricks bundle, tests
 apps/web/            Next.js dashboard + Vitest     evals/text_to_sql/   golden questions and SQL attack set       scripts/record_demo.py
 tests/               unit, integration, security, ML, warehouse, agents (+ opt-in live tests)       docs/   design, security, verification
 ```
@@ -113,6 +118,7 @@ tests/               unit, integration, security, ML, warehouse, agents (+ opt-i
 ```bash
 make lint typecheck              # ruff + mypy
 make test security               # full Python suite (real Postgres, Redpanda, dbt, Dagster, MLflow) and the fast security subset
+make spark-export spark-run spark-test   # Spark: export from PostgreSQL, build and check against dbt, tests
 make lint-web test-web           # TypeScript and Vitest; `cd apps/web && npm run build && npm audit` for the production build and audit
 make live-network                # real api.anthropic.com with a deliberately invalid key and a real timeout (no key, no cost)
 make live-claude                 # needs ANTHROPIC_API_KEY and RUN_LIVE_CLAUDE=1; budget-capped real-Claude tests (never run)
